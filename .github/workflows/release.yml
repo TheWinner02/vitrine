@@ -53,7 +53,11 @@ jobs:
           submodules: recursive
 
       - name: Install tools
-        run: brew install make dpkg ldid
+        run: |
+          brew unlink openssl@1.1 || true
+          brew install openssl@3 || true
+          brew link --overwrite openssl@3
+          brew install make dpkg ldid
 
       # The flag table is read out of Spotify's binary (make flags), so it comes from a secret
       # instead of an IPA: gzip -9c tweak/Sources/Shared/Flags/SGFlagList.m | base64 | gh secret set SG_FLAG_LIST
