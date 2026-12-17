@@ -11,6 +11,7 @@
 // An app ships its key to every user, so it takes a publishable key (sl_pk_) with the No origin header
 // entry allowed, as the API's docs ask; a secret key is for a server. Answers and misses are kept per
 // track for the session, a rate limit is waited out, and a refused key is not tried again for a while.
+#import "Core/SGLRU.h"
 #import <Security/Security.h>
 #import "Core/SGCore.h"
 #import "Settings/SGModPage.h"
@@ -280,21 +281,13 @@ SGLyricsResult *SGSpicyLyricsResult(id root) {
 #pragma mark - asking
 
 // Main queue only, as the walk asks and the reply calls back there.
-static NSMutableDictionary<NSString *, id> *sg_answers;   // a result, or NSNull for "none"
+static SGLRU<NSString *, id> *sg_answers;   // a result, or NSNull for "none"; the least recently used goes past kKeptTracks
 static NSTimeInterval sg_waitUntil;   // a rate limit's end, by the system's uptime
 static NSString *sg_refused;          // the error code of the last 401 or 403, "" when it gave none
 static NSTimeInterval sg_refusedUntil;
 
 static NSTimeInterval uptime(void) {
     return NSProcessInfo.processInfo.systemUptime;
-}
-
-// Spotify's 22 character base62 id, the only thing the API takes.
-static BOOL isTrackID(NSString *trackID) {
-    if (trackID.length != 22) return NO;
-    NSCharacterSet *base62 = [NSCharacterSet characterSetWithCharactersInString:
-        @"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"];
-    return [trackID rangeOfCharacterFromSet:base62.invertedSet].location == NSNotFound;
 }
 
 // A header's wait in seconds: a number of seconds, a Unix time (a RateLimit-Reset some servers send),
@@ -355,9 +348,10 @@ static NSString *errorCodeIn(id root) {
 }
 
 static void keepAnswer(NSString *trackID, id answer) {
-    if (!sg_answers) sg_answers = [NSMutableDictionary dictionary];
-    if (sg_answers.count >= kKeptTracks) [sg_answers removeAllObjects];
-    sg_answers[trackID] = answer;
+    if (!sg_answers) {
+        sg_answers = [[SGLRU alloc] initWithLimit:kKeptTracks];
+    }
+    [sg_answers setObject:answer forKey:trackID];
 }
 
 void SGSpicyLyricsForget(NSString *trackID) {
@@ -368,11 +362,11 @@ void SGSpicyLyricsForget(NSString *trackID) {
 void SGSpicyLyricsAskWith(NSString *key, SGLyricsQuery *query, void (^done)(SGLyricsResult *result));
 void SGSpicyLyricsAskWith(NSString *key, SGLyricsQuery *query, void (^done)(SGLyricsResult *result)) {
     NSString *trackID = query.trackID;
-    if (!key.length || !isTrackID(trackID)) {
+    if (!key.length || !SGLyricsIsSpotifyID(trackID)) {
         done(nil);
         return;
     }
-    id kept = sg_answers[trackID];
+    id kept = [sg_answers objectForKey:trackID];
     if (kept) {
         done(kept == NSNull.null ? nil : kept);
         return;
@@ -458,7 +452,7 @@ static void askForKey(NSString *problem) {
                     @"No origin header allowed, and paste its publishable key (sl_pk_). The key stays on this iPhone.";
     NSString *refused = SGSpicyLyricsKeySet() ? SGSpicyLyricsStatus() : nil;
     NSString *lead = problem ?: refused ? [refused stringByAppendingString:@"."] : nil;
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Spicy Lyrics Key"
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Spicy Lyrics key"
         message:lead ? [NSString stringWithFormat:@"%@\n\n%@", lead, how] : how
         preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {

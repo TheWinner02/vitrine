@@ -1,4 +1,4 @@
-// The header's text and controls, the redesign's own. Laid out top down from where the content has to start
+// Laid out top down from where the content has to start
 // for its bottom to sit SGRHeaderInfoBottom above the view's.
 #import "Core/SGCore.h"
 #import "SGRHeaderInfo.h"
@@ -31,10 +31,9 @@ static const CGFloat kSide = 20, kPlayWidth = 148, kRowSpacing = 16, kRowAbove =
 // The artist row's round play, and the size of the symbols in it and in the "i".
 static const CGFloat kRoundPlay = 56, kRoundPlayGlyph = 24, kInfoGlyph = 20;
 
-static UILabel *infoLabel(UIView *parent, UIFont *font, UIColor *color, NSInteger lines, NSTextAlignment alignment) {
+// Its font and color come from -sgr_applyTextStyle.
+static UILabel *infoLabel(UIView *parent, NSInteger lines, NSTextAlignment alignment) {
     UILabel *label = [UILabel new];
-    label.font = font;
-    label.textColor = color;
     label.numberOfLines = lines;
     label.textAlignment = alignment;
     label.lineBreakMode = NSLineBreakByTruncatingTail;
@@ -193,23 +192,20 @@ static char kInfoGlassKey, kInfoDimKey;
     SGRRoundPlay *_roundPlay;
     SGRInfoButton *_info;
     __weak UIView *_creatorLink;
-    // contentHeightForWidth:'s last answer, for _measuredWidth; a negative width is none. Cleared when the text or
-    // the title picture changes, the only things it measures.
+    // contentHeightForWidth:'s last answer, for _measuredWidth; a negative width is none. Cleared when the text, its
+    // fonts or the title picture change, the only things it measures.
     CGFloat _measuredWidth, _measuredHeight;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
     if (!(self = [super initWithFrame:frame])) return nil;
     _measuredWidth = -1;
-    _title = infoLabel(self, SGRFont(UIFontTextStyleTitle2, UIFontWeightBold, UIContentSizeCategoryExtraLarge),
-                       SGRPrimary(), 2, NSTextAlignmentCenter);
+    _title = infoLabel(self, 2, NSTextAlignmentCenter);
     _title.accessibilityTraits = UIAccessibilityTraitHeader;
-    _creator = infoLabel(self, SGRFont(UIFontTextStyleBody, UIFontWeightRegular, UIContentSizeCategoryExtraLarge),
-                         SGRSecondary(), 1, NSTextAlignmentCenter);
-    _length = infoLabel(self, SGRFont(UIFontTextStyleFootnote, UIFontWeightRegular, UIContentSizeCategoryExtraLarge),
-                        SGRTertiary(), 1, NSTextAlignmentCenter);
-    _about = infoLabel(self, SGRFont(UIFontTextStyleFootnote, UIFontWeightRegular, UIContentSizeCategoryExtraLarge),
-                       SGRSecondary(), 2, NSTextAlignmentNatural);
+    _creator = infoLabel(self, 1, NSTextAlignmentCenter);
+    _length = infoLabel(self, 1, NSTextAlignmentCenter);
+    _about = infoLabel(self, 2, NSTextAlignmentNatural);
+    [self sgr_applyTextStyle];
     _picture = [UIImageView new];
     _picture.contentMode = UIViewContentModeScaleAspectFill;
     _picture.clipsToBounds = YES;
@@ -232,12 +228,35 @@ static char kInfoGlassKey, kInfoDimKey;
     return self;
 }
 
+// The text's fonts and colors, which follow the text size, Bold Text and Increase Contrast.
+- (void)sgr_applyTextStyle {
+    _title.font = SGRFont(UIFontTextStyleTitle2, UIFontWeightBold, UIContentSizeCategoryExtraLarge);
+    _title.textColor = SGRPrimary();
+    _creator.font = SGRFont(UIFontTextStyleBody, UIFontWeightRegular, UIContentSizeCategoryExtraLarge);
+    _creator.textColor = SGRSecondary();
+    _length.font = SGRFont(UIFontTextStyleFootnote, UIFontWeightRegular, UIContentSizeCategoryExtraLarge);
+    _length.textColor = SGRTertiary();
+    _about.font = SGRFont(UIFontTextStyleFootnote, UIFontWeightRegular, UIContentSizeCategoryExtraLarge);
+    _about.textColor = SGRSecondary();
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previous {
+    [super traitCollectionDidChange:previous];
+    UITraitCollection *now = self.traitCollection;
+    if ([now.preferredContentSizeCategory isEqualToString:previous.preferredContentSizeCategory]
+        && now.legibilityWeight == previous.legibilityWeight
+        && now.accessibilityContrast == previous.accessibilityContrast) return;
+    [self sgr_applyTextStyle];
+    _measuredWidth = -1;
+    [self setNeedsLayout];
+    // The page's header places this view by its height for the text size, so it lays out again too.
+    [self.superview setNeedsLayout];
+}
+
 // Touches only for the buttons and, where there is one, the creator line: the rest of the text lets a
 // pull or a tap through to the page under it.
 - (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
     UIView *hit = [super hitTest:point withEvent:event];
-    // The creator label is the width of the view, so the label itself answers a touch well away from the
-    // name; both it and the view answer only where the name is drawn.
     if (hit == self || hit == _creator) return [self sgr_creatorHit:point] ?: [self sgr_nameHit:point];
     return hit;
 }
@@ -288,7 +307,6 @@ static char kInfoGlassKey, kInfoDimKey;
     return label == _creator ? 4 : 2;
 }
 
-// The title's line: the picture's fitted height where there is a picture, the label's otherwise.
 - (CGSize)sgr_sizeOf:(UILabel *)label width:(CGFloat)text {
     if (label != _title || !_titleImage) return [label sizeThatFits:CGSizeMake(text, CGFLOAT_MAX)];
     CGSize image = _titleImage.size;
@@ -310,9 +328,7 @@ static char kInfoGlassKey, kInfoDimKey;
     return changed;
 }
 
-// The creator line, tappable. The label is as wide as the view and centered, so the target is narrowed to
-// the text itself -- a tap either side of a short name belongs to the page under it, which a pull down
-// starts on. Spotify's own control stays concealed where it is and only fires.
+// Spotify's own control stays concealed where it is and only fires.
 - (void)showCreatorLink:(UIView *)control {
     _creatorLink = control;
     BOOL live = control != nil;
